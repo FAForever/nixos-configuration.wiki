@@ -62,9 +62,24 @@ MY_HOSTID=f4f4f4f4
 umount /mnt || true
 
 devices=(/dev/nvme0n1 /dev/nvme1n1)
+
+##
+## Partition disks
+##
+
+# Generate "NixOS1", "NixOS2" etc for each device and store in the labels list
+labels=()
+for i in "${!devices[@]}"; do
+    labels+=("NixOS$((i+1))")
+done
+
 efi_size=512M
 
-for device in "${devices[@]}"; do
+
+for i in "${!devices[@]}"; do
+    device="${devices[$i]}"
+    label="${labels[$i]}"
+
     sgdisk --zap-all "$device"
 
     sgdisk --clear \
@@ -73,8 +88,61 @@ for device in "${devices[@]}"; do
            --change-name=1:"EFI System Partition" \
            --new=2:0:0 \
            --typecode=2:8300 \
-           --change-name=2:"Your Second Partition" \
+           --change-name=2:"$label" \
            "$device"
+
+done
+
+##
+## Create ZFS pool
+##
+zpool_args=(
+    "-m none"
+    "-o ashift=12"
+    "-f"
+    "tank mirror"
+)
+
+for i in "${!labels[@]}"; do
+    disk_path="/dev/disk/by-partlabel/${labels[$i]}"
+    zpool_args+=("$disk_path")
+done
+
+echo Waiting for disks to appear
+sleep 2
+eval "zpool create ${zpool_args[@]}"
+
+# Create datasets, NixOS will be installed to its corresponding one
+zfs create -o mountpoint=legacy -o atime=on -o relatime=on -o compression=lz4 -o xattr=sa -o acltype=posixacl tank/nixos
+
+# This is ancient wisdom about reserving space that may not be needed anymore
+# But we've encountered issues with full disks before, so it doesn't hurt to keep a gig spare
+zfs create -o refreservation=1G -o mountpoint=none tank/reserved
+
+# this creates a special volume for db data see https://wiki.archlinux.org/index.php/ZFS#Databases
+zfs create -o mountpoint=legacy \
+    -o recordsize=8K \
+    -o primarycache=metadata \
+    -o logbias=throughput \
+    tank/postgres
+
+##
+## NixOS pre-installation mounts
+##
+
+# Mount the filesystems manually. The nixos installer will detect these mountpoints
+# and save them to /mnt/nixos/hardware-configuration.nix during the install process.
+mount -t zfs tank/nixos /mnt
+
+# With the OS ready
+for device in "${devices[@]}"; do
+    partition="${device}p1"  # Assuming the first partition is suffixed with "p1"
+    mount_path="/mnt/boot$((i+1))"
+
+    mkfs.vfat "$partition"
+
+    mkdir -p "$mount_path"
+    mount "$partition" "$mount_path"
 
 done
 ```
