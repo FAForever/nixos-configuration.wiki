@@ -45,21 +45,23 @@ The live system may have a pending shutdown. Cancel it.
 # Install NixOS
 
 
-## Prepare disks
+## Here you have the magic script. yolo. 
 ```
-#!/usr/bin/env bash
+!/usr/bin/env bash
 
 # Installs NixOS on a Hetzner server, wiping the server.
 set -euox pipefail
 
 # Replace with your key
-SSH_PUB_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGyQSeQ0CV/qhZPre37+Nd0E9eW+soGs+up6a/bwggoP raphael@RAPHAELs-MacBook-Pro.local"
+SSH_PUB_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDs+LyhedR8+3W2xjQglnL9ZQMkpA/69rE9nyPptcj4a hal@arch"
 MY_HOSTNAME=fafserver
 MY_HOSTID=f4f4f4f4
 
 # Undo existing setups to allow running the script multiple times to iterate on it.
 # We allow these operations to fail for the case the script runs the first time.
-umount /mnt || true
+umount -R /mnt || true
+sleep 2
+zpool destroy -f tank
 
 devices=(/dev/nvme0n1 /dev/nvme1n1)
 
@@ -135,7 +137,8 @@ zfs create -o mountpoint=legacy \
 mount -t zfs tank/nixos /mnt
 
 # With the OS ready
-for device in "${devices[@]}"; do
+for i in "${!devices[@]}"; do
+    device="${devices[$i]}"
     partition="${device}p1"  # Assuming the first partition is suffixed with "p1"
     mount_path="/mnt/boot$((i+1))"
 
@@ -145,4 +148,77 @@ for device in "${devices[@]}"; do
     mount "$partition" "$mount_path"
 
 done
+
+
+nixos-generate-config --root /mnt
+
+NIXOS_INTERFACE=$(ip route get 8.8.8.8 | grep -Po '(?<=dev )(\S+)')
+IP_V4=$(ip route get 8.8.8.8 | grep -Po '(?<=src )(\S+)')
+read _ _ DEFAULT_GATEWAY _ < <(ip route list match 0/0); echo "$DEFAULT_GATEWAY"
+echo "Determined DEFAULT_GATEWAY as $DEFAULT_GATEWAY"
+
+# Generate `configuration.nix`. Note that we splice in shell variables.
+cat > /mnt/etc/nixos/configuration.nix <<EOF
+{ config, pkgs, ... }:
+
+{
+  imports =
+    [ # Include the results of the hardware scan.
+      ./hardware-configuration.nix
+    ];
+
+  # Use GRUB2 as the boot loader.
+  # We don't use systemd-boot because Hetzner uses BIOS legacy boot.
+  boot.loader.systemd-boot.enable = false;
+
+  boot.loader.grub = {
+    enable = true;
+    efiSupport = false;
+    devices = [ "nodev"];
+    mirroredBoots = [
+      {
+       devices = [ "nodev" ];
+       path = "/boot1";
+      }
+      {
+       devices = [ "nodev" ];
+       path = "/boot2";
+      }
+    ];
+    copyKernels = true;
+  };
+
+  boot.supportedFilesystems = [ "zfs" ];
+
+  networking.hostName = "$MY_HOSTNAME";
+  networking.hostId = "$MY_HOSTID";
+
+  # Network (Hetzner uses static IP assignments, and we don't use DHCP here)
+  networking.useDHCP = false;
+  networking.interfaces."$NIXOS_INTERFACE".ipv4.addresses = [
+    {
+      address = "$IP_V4";
+      prefixLength = 24;
+    }
+  ];
+  networking.defaultGateway = "$DEFAULT_GATEWAY";
+  networking.defaultGateway6 = { address = "fe80::1"; interface = "$NIXOS_INTERFACE"; };
+  networking.nameservers = [ "8.8.8.8" ];
+
+  # Initial empty root password for easy login:
+  users.users.root.initialHashedPassword = "";
+  services.openssh.permitRootLogin = "prohibit-password";
+
+  users.users.root.openssh.authorizedKeys.keys = ["$SSH_PUB_KEY"];
+
+  services.openssh.enable = true;
+
+}
+EOF
+
+# Install NixOS
+PATH="$PATH" NIX_PATH="$NIX_PATH" `which nixos-install` \
+  --no-root-passwd --root /mnt --max-jobs 40
+
+echo Take a final look at the installed system before rebootin
 ```
