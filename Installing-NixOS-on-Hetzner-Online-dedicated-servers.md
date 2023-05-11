@@ -168,7 +168,7 @@ cat > /mnt/etc/nixos/configuration.nix <<EOF
     ];
 
   # Use GRUB2 as the boot loader.
-  # We don't use systemd-boot because Hetzner uses BIOS legacy boot.
+  # We don't use systemd-boot because GRUB2 has a NixOS module for dual EFI partitions
   boot.loader.systemd-boot.enable = false;
 
   boot.loader.grub = {
