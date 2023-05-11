@@ -173,8 +173,8 @@ cat > /mnt/etc/nixos/configuration.nix <<EOF
 
   boot.loader.grub = {
     enable = true;
-    efiSupport = false;
-    devices = [ "nodev"];
+    efiSupport = true;
+    efiInstallAsRemovable = true;
     mirroredBoots = [
       {
        devices = [ "nodev" ];
