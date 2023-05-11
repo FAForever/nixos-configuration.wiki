@@ -1,9 +1,11 @@
-Enter rescue system
+## Enter rescue system
 ![image](https://github.com/FAForever/nixos-configuration/assets/5960575/2d0dc875-b0df-44f6-afaf-a3d3e1e175c1)
 ![image](https://github.com/FAForever/nixos-configuration/assets/5960575/118504a3-3bfd-49bc-bcb0-5570feea8876)
 
+## SSH into rescue system
+The rescue system can be accessed with the credentials given by Hetzner.
 
-Save this script somewhere and execute it. It will kexec into a NixOS live system. Swap the SSH key as needed.
+Get inside, save this script somewhere and execute it. It will kexec into a NixOS live system. Swap the SSH key as needed.
 ```
 # Let root run the nix installer
 mkdir -p /etc/nix
