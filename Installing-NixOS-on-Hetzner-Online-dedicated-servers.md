@@ -17,7 +17,8 @@ curl -L https://nixos.org/nix/install | sh
 
 # Install nixos-generators
 # This might take a while, so the verbose flag `-v` is included to monitor progress
-nix-env -f https://github.com/nix-community/nixos-generators/archive/master.tar.gz -i -v
+# You may need to use an old channel like NixOS 22.05 because kexec is not included anymore in nixos-generators(?!!)
+nix-env -iA nixpkgs.nixos-generators
 
 # Create a initial config, just to kexec into
 cat <<EOF > /root/config.nix
